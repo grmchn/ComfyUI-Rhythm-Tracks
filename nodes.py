@@ -32,8 +32,8 @@ def _bounce(phase: torch.Tensor, size: int, rate: float) -> torch.Tensor:
     phi = pi * (1 + 1/sqrt(2))
     """
     phi = math.pi * (1 + 1 / math.sqrt(2))
-    t = ((phase + phi) / math.pi % 2) - 1
-    return (0.5 - t ** 2) * size * rate
+    t = (((phase + phi) / math.pi) % 2) - 1
+    return (t ** 2 - 0.5) * size * rate
 
 
 def _linear(phase: torch.Tensor, size: int, rate: float) -> torch.Tensor:
@@ -196,7 +196,7 @@ class DrawRhythmTracks(io.ComfyNode):
                     tooltip="Y-axis swing pattern.",
                 ),
                 io.Float.Input(
-                    "rate_x", default=0.0, min=0.0, max=1.0, step=0.01,
+                    "rate_x", default=0.5, min=0.0, max=1.0, step=0.01,
                     tooltip="Horizontal swing width as ratio of image width.",
                 ),
                 io.Float.Input(
@@ -204,7 +204,7 @@ class DrawRhythmTracks(io.ComfyNode):
                     tooltip="Vertical swing width as ratio of image height.",
                 ),
                 io.Float.Input(
-                    "rhythm_x", default=0.5, min=0.01, max=10.0, step=0.01,
+                    "rhythm_x", default=0.25, min=0.01, max=10.0, step=0.01,
                     tooltip="X-axis BPM multiplier. Effective BPM = bpm * rhythm_x.",
                 ),
                 io.Float.Input(
