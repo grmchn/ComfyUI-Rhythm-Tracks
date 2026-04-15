@@ -1,0 +1,18 @@
+output/
+*__pycache__/
+samples*/
+runs/
+checkpoints/
+logs/
+*.DS_Store
+.idea
+.vscode/
+*.pt
+
+# Development files
+issues/
+.claude/
+CLAUDE.md
+AGENTS.md
+specs/
+test/
