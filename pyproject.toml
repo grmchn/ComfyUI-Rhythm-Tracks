@@ -1,0 +1,14 @@
+[project]
+name = "ComfyUI-Rhythm-Tracks"
+description = "BPM-synced sparse track point generator and BPM detector for ComfyUI"
+version = "0.1.0"
+license = {file = "LICENSE"}
+dependencies = ["torch", "numpy", "librosa"]
+
+[project.urls]
+Repository = "https://github.com/grmchn/ComfyUI-Rhythm-Tracks.git"
+
+[tool.comfy]
+PublisherId = "gearmachine"
+DisplayName = "ComfyUI-Rhythm-Tracks"
+Icon = ""
