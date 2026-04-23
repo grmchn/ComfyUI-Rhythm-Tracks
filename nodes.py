@@ -1,9 +1,23 @@
 import math
 import json
+import os
 
 import numpy as np
 import torch
 from comfy_api.latest import io
+
+_PACKAGE_ROOT = os.path.dirname(os.path.abspath(__file__))
+_AUDIO_DIR = os.path.join(_PACKAGE_ROOT, "audio")
+
+
+def _list_audio_wavs() -> list[str]:
+    """Scan audio/ directory for .wav files."""
+    if not os.path.isdir(_AUDIO_DIR):
+        return []
+    return sorted(
+        f for f in os.listdir(_AUDIO_DIR)
+        if f.lower().endswith(".wav") and os.path.isfile(os.path.join(_AUDIO_DIR, f))
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -377,15 +391,121 @@ class BPMDetector(io.ComfyNode):
 
 
 # ---------------------------------------------------------------------------
+# RhythmGenerator Node
+# ---------------------------------------------------------------------------
+
+def _load_wav(path: str) -> tuple[torch.Tensor, int]:
+    """Load a wav file into a [channels, samples] float32 tensor."""
+    import torchaudio
+
+    waveform, sample_rate = torchaudio.load(path)
+    if waveform.dtype != torch.float32:
+        waveform = waveform.to(torch.float32)
+    return waveform, int(sample_rate)
+
+
+class RhythmGenerator(io.ComfyNode):
+    """Generate BPM-synced audio by placing a wav sample on every beat."""
+
+    @classmethod
+    def define_schema(cls):
+        wav_options = _list_audio_wavs() or ["kick.wav"]
+        default_wav = "kick.wav" if "kick.wav" in wav_options else wav_options[0]
+        return io.Schema(
+            node_id="RhythmGenerator",
+            category="rhythm/audio",
+            display_name="Rhythm Generator",
+            description=(
+                "Generate BPM-synced audio by repeating a wav sample on each beat. "
+                "Monophonic playback: each beat cuts the previous sample."
+            ),
+            inputs=[
+                io.Float.Input(
+                    "bpm", default=140.0, min=30.0, max=300.0, step=0.1,
+                    tooltip="Tempo in beats per minute. One beat = one sample trigger.",
+                ),
+                io.Combo.Input(
+                    "wav", options=wav_options, default=default_wav,
+                    tooltip="Wav sample file in the package's audio/ directory.",
+                ),
+                io.Float.Input(
+                    "length", default=5.0, min=0.1, max=60.0, step=0.1,
+                    tooltip="Output duration in seconds.",
+                ),
+                io.Float.Input(
+                    "delay", default=0.0, min=-10.0, max=10.0, step=0.01,
+                    tooltip="Time offset in seconds for the first beat. "
+                            "Negative = earlier, positive = later.",
+                ),
+            ],
+            outputs=[
+                io.Audio.Output(),
+            ],
+        )
+
+    @classmethod
+    def execute(
+        cls,
+        bpm: float,
+        wav: str,
+        length: float,
+        delay: float,
+    ) -> io.NodeOutput:
+        wav_path = os.path.join(_AUDIO_DIR, wav)
+        if not os.path.isfile(wav_path):
+            raise FileNotFoundError(f"Wav file not found: {wav_path}")
+
+        source_waveform, source_sr = _load_wav(wav_path)
+        channels, source_samples = source_waveform.shape
+
+        output_samples = int(math.floor(length * source_sr))
+        if output_samples <= 0:
+            empty = torch.zeros(1, channels, 0, dtype=torch.float32)
+            return io.NodeOutput({"waveform": empty, "sample_rate": source_sr})
+
+        beat_period_samples = max(1, int(round(60.0 / bpm * source_sr)))
+        delay_samples = int(round(delay * source_sr))
+
+        output = torch.zeros(channels, output_samples, dtype=torch.float32)
+
+        beat_idx = 0
+        while True:
+            start = delay_samples + beat_idx * beat_period_samples
+            if start >= output_samples:
+                break
+
+            # Monophonic: cut at next beat. Truncate at source end and output end.
+            copy_len = min(source_samples, beat_period_samples, output_samples - start)
+
+            # For negative-delay beats: absorb the pre-zero portion as a source offset.
+            src_offset = max(0, -start)
+            dst_offset = max(0, start)
+            n = copy_len - src_offset
+            if n > 0:
+                output[:, dst_offset:dst_offset + n] = \
+                    source_waveform[:, src_offset:src_offset + n]
+
+            beat_idx += 1
+
+        audio = {
+            "waveform": output.unsqueeze(0),
+            "sample_rate": source_sr,
+        }
+        return io.NodeOutput(audio)
+
+
+# ---------------------------------------------------------------------------
 # Node Registration
 # ---------------------------------------------------------------------------
 
 NODE_CLASS_MAPPINGS = {
     "DrawRhythmTracks": DrawRhythmTracks,
     "BPMDetector": BPMDetector,
+    "RhythmGenerator": RhythmGenerator,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
     "DrawRhythmTracks": "Draw Rhythm Tracks",
     "BPMDetector": "BPM Detector",
+    "RhythmGenerator": "Rhythm Generator",
 }
